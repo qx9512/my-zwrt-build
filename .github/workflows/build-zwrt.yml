@@ -87,7 +87,7 @@ jobs:
           # 【方式 B】直接克隆单个第三方插件仓库到 package/custom/：
            mkdir -p package/custom
            git clone --depth=1 https://github.com/cnleen9/luci-app-zte-mesh.git package/custom/luci-app-zte-mesh
-          git clone --depth=1 https://github.com/huladabang/luci-theme-maofan.git package/custom/luci-theme-maofan
+           git clone --depth=1 https://github.com/huladabang/luci-theme-maofan.git package/custom/luci-theme-maofan
           true
 
       - name: Update & install feeds
