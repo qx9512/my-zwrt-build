@@ -153,6 +153,13 @@ jobs:
             tar -C zwrt/bin/targets/zte/zx279133 -cf - packages | zstd -T0 -9 -o release/zwrt-kmods-packages.tar.zst
           fi
           ls -lh release/
+          
+          ## Sources
+          - ZWRT branch: ${GITHUB_REF_NAME}
+          - SR1010 dual-slot bootloader and header: https://github.com/liangxyz/ZWRT/tree/zwrt-next-20261231-r32/package/firmware/zte/flies
+          - Build run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+          EOF
+  
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
