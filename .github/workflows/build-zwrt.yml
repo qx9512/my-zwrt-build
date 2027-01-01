@@ -174,21 +174,36 @@ jobs:
 
       - name: Collect artifacts
         env:
-          ALL_KMODS: ${{ inputs.all_kmods || false }}
+          SHA: ${{ steps.zwrt.outputs.sha }}
+          REV: ${{ steps.zwrt.outputs.rev }}
+          ALL_KMODS: ${{ inputs.all_kmods }}
         run: |
           mkdir -p release
           find zwrt/bin/targets/zte/zx279133 -maxdepth 1 -type f -exec cp -v {} release/ \;
+          # 生成 fwupdate 可识别的镜像副本（文件名以 -r<commit数>-<短sha>.bin 结尾）
+          SYSUPGRADE=$(find release -maxdepth 1 -name '*-squashfs-sysupgrade.bin' | head -n1)
+          if [ -z "${SYSUPGRADE}" ]; then
+            echo "ERROR: 未生成 *-squashfs-sysupgrade.bin；需在仓库 Secrets 配置 BLOBS_TOKEN（可读私有 blobs 仓库）"
+            exit 1
+          fi
+          cp -v "${SYSUPGRADE}" "release/sr1010-zwrt-r${REV}-${SHA}.bin"
           if [ "${ALL_KMODS}" = "true" ] && [ -d zwrt/bin/targets/zte/zx279133/packages ]; then
             tar -C zwrt/bin/targets/zte/zx279133 -cf - packages | zstd -T0 -9 -o release/zwrt-kmods-packages.tar.zst
           fi
+          (cd release && sha256sum * > sha256sums.txt)
           ls -lh release/
-
+          
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        if: ${{ inputs.publish_release }}
+        uses: softprops/action-gh-release@v3.1.1
         with:
           tag_name: ${{ steps.zwrt.outputs.tag }}
-          name: "ZWRT ${{ steps.zwrt.outputs.tag }}"
+          name: "ZWRT SR1010 ${{ steps.zwrt.outputs.tag }}"
           body: |
-            - Source: `fxfall/ZWRT@master` (`${{ steps.zwrt.outputs.sha }}`)
-            - Config: `${{ inputs.config_file || 'configs/my.config' }}`
+            - Source: `fxfall/ZWRT@${{ inputs.zwrt_ref }}` (`${{ steps.zwrt.outputs.sha }}`)
+            - Config: `${{ inputs.config_file }}`
+            - 原厂引导组件：${{ steps.blobs.outputs.has_blobs == 'true' && '已从私有 blobs 仓库注入原厂 U-Boot / 版本头（生成原厂格式 sysupgrade.bin）' || '未注入（master 分支仅生成 initramfs.itb）' }}
+            - Mesh: `zmeshd` + `zmeshd-ir` + `zmesh-ctl` + `luci-app-zmesh`（ZMesh 主控，含 WFA EasyMesh R1–R3+、TP-Link TPDS、华硕 AiMesh、QWRT QMesh、ZTE OEM、OpenWrt ubus）
+            - 附加模块：ttyd / flowproxy / prism / lumen / zte-iptv / libstdcpp（zerotier 不内置，刷机后按需 `apk add zerotier`）/ tcpdump / htop / nano / rsync
+            - 刷机入口：原厂登录 `http://192.168.5.1` 后访问 `http://192.168.5.1/supgrade.html`
           files: release/*
