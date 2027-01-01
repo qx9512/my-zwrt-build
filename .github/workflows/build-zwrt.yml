@@ -65,32 +65,45 @@ jobs:
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
           echo "tag=zwrt-${DATE}-${SHA}" >> "$GITHUB_OUTPUT"
           
-      # 可选：准备 SR1010 外部引导文件（sr1010-uboot.bin / sr1010-header.bin）。
-      # GitHub 单条 Secret 上限 48 KB，放不下 1.5 MiB 的 sr1010-uboot.bin，
-      # 因此文件放在一个私有仓库里，Secrets 只存只读令牌 SR1010_BLOBS_TOKEN，
-      # 私有仓库名放在仓库变量 SR1010_BLOBS_REPO（例如 qx9512/sr1010-boot-blobs）。
-      # 未配置时不会设置 SR1010_UBOOT_BIN / SR1010_HEADER_BIN，构建会优雅降级为只生成 initramfs.itb。
-      - name: Prepare SR1010 external boot blobs (optional)
+      #
+      - name: Prepare SR1010 stock boot blobs (from private release)
+        id: blobs
         env:
-          BLOBS_REPO: ${{ vars.SR1010_BLOBS_REPO }}
-          BLOBS_TOKEN: ${{ secrets.SR1010_BLOBS_TOKEN }}
+          GH_TOKEN: ${{ secrets.BLOBS_TOKEN }}
+          BLOBS_REPO: ${{ vars.SR1010_BLOBS_REPO || 'mrhuzi/sr1010-stock-blobs' }}
+          BLOBS_TAG: ${{ vars.SR1010_BLOBS_TAG || 'stock-blobs-v1' }}
+          UBOOT_SHA: fa9e0c74a1f2f3b8e497875b7756432bd6ad8ddc97379d2770c4bf9fa5a73552
+          HEADER_SHA: 66e52bdfec2337d47867ba97a46378663b21d6e5cf7e263977622baeaa49d1ba
         run: |
-          if [ -z "$BLOBS_REPO" ] || [ -z "$BLOBS_TOKEN" ]; then
-            echo "SR1010_BLOBS_REPO / SR1010_BLOBS_TOKEN not configured -> initramfs.itb only (no sysupgrade.bin)"
-            exit 0
+          DEST="${RUNNER_TEMP}/sr1010-blobs"
+          mkdir -p "${DEST}"
+          have=false
+          if [ -n "${GH_TOKEN}" ]; then
+            echo "从私有仓库 ${BLOBS_REPO} (${BLOBS_TAG}) 获取原厂引导组件"
+            gh release download "${BLOBS_TAG}" -R "${BLOBS_REPO}" -D "${DEST}" \
+              -p 'sr1010-uboot.bin' -p 'sr1010-header.bin' --clobber || true
+            for f in sr1010-uboot.bin sr1010-header.bin; do
+              if [ ! -s "${DEST}/${f}" ]; then
+                gh api -H "Accept: application/vnd.github.raw" "repos/${BLOBS_REPO}/contents/${f}" > "${DEST}/${f}" || rm -f "${DEST}/${f}"
+              fi
+            done
+            if [ -s "${DEST}/sr1010-uboot.bin" ] && [ -s "${DEST}/sr1010-header.bin" ]; then
+              echo "${UBOOT_SHA}  ${DEST}/sr1010-uboot.bin" | sha256sum -c -
+              echo "${HEADER_SHA}  ${DEST}/sr1010-header.bin" | sha256sum -c -
+              echo "SR1010_UBOOT_BIN=${DEST}/sr1010-uboot.bin" >> "$GITHUB_ENV"
+              echo "SR1010_HEADER_BIN=${DEST}/sr1010-header.bin" >> "$GITHUB_ENV"
+              have=true
+            fi
+          else
+            echo "[WARN] 未配置仓库 Secret BLOBS_TOKEN，无法读取私有原厂 blobs 仓库"
           fi
-          umask 077
-          for f in sr1010-uboot.bin sr1010-header.bin; do
-            curl -fsSL \
-              -H "Authorization: Bearer $BLOBS_TOKEN" \
-              -H "Accept: application/vnd.github.raw" \
-              "https://api.github.com/repos/$BLOBS_REPO/contents/$f" \
-              -o "$RUNNER_TEMP/$f"
-          done
-          test -s "$RUNNER_TEMP/sr1010-uboot.bin" && test -s "$RUNNER_TEMP/sr1010-header.bin"
-          echo "SR1010_UBOOT_BIN=$RUNNER_TEMP/sr1010-uboot.bin" >> "$GITHUB_ENV"
-          echo "SR1010_HEADER_BIN=$RUNNER_TEMP/sr1010-header.bin" >> "$GITHUB_ENV"
-          stat -c '%n: %s bytes' "$RUNNER_TEMP/sr1010-uboot.bin" "$RUNNER_TEMP/sr1010-header.bin"
+          if [ "${have}" = "true" ]; then
+            echo "has_blobs=true" >> "$GITHUB_OUTPUT"
+            echo "[OK] 已注入原厂引导组件，将生成原厂格式 sysupgrade.bin"
+          else
+            echo "has_blobs=false" >> "$GITHUB_OUTPUT"
+            echo "[WARN] 未获取到原厂引导组件；master 分支只会生成 initramfs.itb，不会生成 sysupgrade.bin"
+          fi
 
       # 必须在 git clone 之后恢复缓存，否则非空 zwrt/ 目录会导致 git clone 失败
       - name: Restore ccache & dl cache
