@@ -66,44 +66,15 @@ jobs:
           echo "tag=zwrt-${DATE}-${SHA}" >> "$GITHUB_OUTPUT"
           
       #
-      - name: Prepare SR1010 stock boot blobs (from private release)
-        id: blobs
-        env:
-          GH_TOKEN: ${{ secrets.BLOBS_TOKEN }}
-          BLOBS_REPO: ${{ vars.SR1010_BLOBS_REPO || 'mrhuzi/sr1010-stock-blobs' }}
-          BLOBS_TAG: ${{ vars.SR1010_BLOBS_TAG || 'stock-blobs-v1' }}
-          UBOOT_SHA: fa9e0c74a1f2f3b8e497875b7756432bd6ad8ddc97379d2770c4bf9fa5a73552
-          HEADER_SHA: 66e52bdfec2337d47867ba97a46378663b21d6e5cf7e263977622baeaa49d1ba
+      - name: Fetch SR1010 dual-slot packaging files from r32
+        if: matrix.device == 'zte_zxslc-sr1010'
         run: |
-          DEST="${RUNNER_TEMP}/sr1010-blobs"
-          mkdir -p "${DEST}"
-          have=false
-          if [ -n "${GH_TOKEN}" ]; then
-            echo "从私有仓库 ${BLOBS_REPO} (${BLOBS_TAG}) 获取原厂引导组件"
-            gh release download "${BLOBS_TAG}" -R "${BLOBS_REPO}" -D "${DEST}" \
-              -p 'sr1010-uboot.bin' -p 'sr1010-header.bin' --clobber || true
-            for f in sr1010-uboot.bin sr1010-header.bin; do
-              if [ ! -s "${DEST}/${f}" ]; then
-                gh api -H "Accept: application/vnd.github.raw" "repos/${BLOBS_REPO}/contents/${f}" > "${DEST}/${f}" || rm -f "${DEST}/${f}"
-              fi
-            done
-            if [ -s "${DEST}/sr1010-uboot.bin" ] && [ -s "${DEST}/sr1010-header.bin" ]; then
-              echo "${UBOOT_SHA}  ${DEST}/sr1010-uboot.bin" | sha256sum -c -
-              echo "${HEADER_SHA}  ${DEST}/sr1010-header.bin" | sha256sum -c -
-              echo "SR1010_UBOOT_BIN=${DEST}/sr1010-uboot.bin" >> "$GITHUB_ENV"
-              echo "SR1010_HEADER_BIN=${DEST}/sr1010-header.bin" >> "$GITHUB_ENV"
-              have=true
-            fi
-          else
-            echo "[WARN] 未配置仓库 Secret BLOBS_TOKEN，无法读取私有原厂 blobs 仓库"
-          fi
-          if [ "${have}" = "true" ]; then
-            echo "has_blobs=true" >> "$GITHUB_OUTPUT"
-            echo "[OK] 已注入原厂引导组件，将生成原厂格式 sysupgrade.bin"
-          else
-            echo "has_blobs=false" >> "$GITHUB_OUTPUT"
-            echo "[WARN] 未获取到原厂引导组件；master 分支只会生成 initramfs.itb，不会生成 sysupgrade.bin"
-          fi
+          base="https://raw.githubusercontent.com/liangxyz/ZWRT/refs/tags/${SR1010_BOOT_REF}/package/firmware/zte/flies"
+          for file in sr1010-uboot.bin sr1010-header.bin; do
+            curl --fail --silent --show-error --location --retry 3 "$base/$file" -o "$RUNNER_TEMP/$file"
+          done
+          echo "SR1010_UBOOT_BIN=$RUNNER_TEMP/sr1010-uboot.bin" >> "$GITHUB_ENV"
+          echo "SR1010_HEADER_BIN=$RUNNER_TEMP/sr1010-header.bin" >> "$GITHUB_ENV"
 
       # 必须在 git clone 之后恢复缓存，否则非空 zwrt/ 目录会导致 git clone 失败
       - name: Restore ccache & dl cache
