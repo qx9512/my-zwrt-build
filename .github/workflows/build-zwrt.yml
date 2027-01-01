@@ -69,7 +69,7 @@ jobs:
       - name: Fetch SR1010 dual-slot packaging files from r32
         if: matrix.device == 'zte_zxslc-sr1010'
         run: |
-          base="https://raw.githubusercontent.com/liangxyz/ZWRT/refs/tags/${SR1010_BOOT_REF}/package/firmware/zte/flies"
+          base="https://github.com/liangxyz/ZWRT/tree/zwrt-next-20261231-r32/package/firmware/zte/flies"
           for file in sr1010-uboot.bin sr1010-header.bin; do
             curl --fail --silent --show-error --location --retry 3 "$base/$file" -o "$RUNNER_TEMP/$file"
           done
